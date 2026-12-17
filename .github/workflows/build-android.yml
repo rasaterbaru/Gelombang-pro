@@ -19,6 +19,84 @@ jobs:
           NS=$(printf 'http://%s.%s.%s/apk/res/android' 'schemas' 'android' 'com')
           find native -type f -name "*.xml" -exec sed -i "s|xmlns:android=\"[^\"]*\"|xmlns:android=\"$NS\"|g" {} +
 
+      - name: Pastikan file MusicBridgePlugin.java valid
+        run: |
+          PKG_DIR="native/java/com/gelombang/player"
+          mkdir -p "$PKG_DIR"
+          find native -iname "*musicbridge*" ! -name "MusicBridgePlugin.java" -delete
+          if [ ! -f "$PKG_DIR/MusicBridgePlugin.java" ]; then
+            cat << 'EOF' > "$PKG_DIR/MusicBridgePlugin.java"
+          package com.gelombang.player;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          @CapacitorPlugin(name = "MusicBridge")
+          public class MusicBridgePlugin extends Plugin {
+              private static MusicBridgePlugin instance;
+              public static MusicBridgePlugin getInstance() { return instance; }
+
+              @Override
+              public void load() { instance = this; }
+
+              @Override
+              protected void handleOnDestroy() {
+                  if (instance == this) instance = null;
+                  try {
+                      Context c = getContext();
+                      SharedPreferences sp = c.getSharedPreferences(MusicWidgetProvider.PREFS, Context.MODE_PRIVATE);
+                      sp.edit().putBoolean(MusicWidgetProvider.KEY_PLAYING, false).apply();
+                      MusicWidgetProvider.updateAll(c);
+                  } catch (Exception ignored) {}
+              }
+
+              public boolean isActive() {
+                  return getBridge() != null && getBridge().getWebView() != null;
+              }
+
+              public void dispatchWidgetAction(String action) {
+                  JSObject data = new JSObject();
+                  data.put("action", action);
+                  notifyListeners("widgetAction", data, true);
+              }
+
+              @PluginMethod
+              public void updateState(PluginCall call) {
+                  String title = call.getString("title", "");
+                  String subtitle = call.getString("subtitle", "");
+                  boolean playing = Boolean.TRUE.equals(call.getBoolean("playing", false));
+                  Context c = getContext();
+                  SharedPreferences sp = c.getSharedPreferences(MusicWidgetProvider.PREFS, Context.MODE_PRIVATE);
+                  sp.edit()
+                      .putString(MusicWidgetProvider.KEY_TITLE, title)
+                      .putString(MusicWidgetProvider.KEY_SUBTITLE, subtitle)
+                      .putBoolean(MusicWidgetProvider.KEY_PLAYING, playing)
+                      .apply();
+                  MusicWidgetProvider.updateAll(c);
+                  call.resolve();
+              }
+
+              @PluginMethod
+              public void consumePendingAction(PluginCall call) {
+                  Context c = getContext();
+                  SharedPreferences sp = c.getSharedPreferences(MusicWidgetProvider.PREFS, Context.MODE_PRIVATE);
+                  String action = sp.getString(MusicWidgetProvider.KEY_PENDING, "");
+                  long ts = sp.getLong(MusicWidgetProvider.KEY_PENDING_TS, 0L);
+                  sp.edit().remove(MusicWidgetProvider.KEY_PENDING).remove(MusicWidgetProvider.KEY_PENDING_TS).apply();
+                  if (action == null || System.currentTimeMillis() - ts > 30000L) action = "";
+                  JSObject result = new JSObject();
+                  result.put("action", action);
+                  call.resolve(result);
+              }
+          }
+          EOF
+          fi
+
       - name: Pasang Node.js 20
         uses: actions/setup-node@v4
         with:
