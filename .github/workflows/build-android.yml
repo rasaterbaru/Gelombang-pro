@@ -19,7 +19,13 @@ jobs:
           NS=$(printf 'http://%s.%s.%s/apk/res/android' 'schemas' 'android' 'com')
           find native -type f -name "*.xml" -exec sed -i "s|xmlns:android=\"[^\"]*\"|xmlns:android=\"$NS\"|g" {} +
 
-      - name: Pastikan file MusicBridgePlugin.java valid
+      - name: Tambahkan izin baca audio di AndroidManifest.xml
+        run: |
+          if ! grep -q "READ_MEDIA_AUDIO" native/AndroidManifest.xml; then
+            sed -i 's|</manifest>|    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n</manifest>|' native/AndroidManifest.xml
+          fi
+
+      - name: Siapkan MusicBridgePlugin & MusicScannerPlugin
         run: |
           PKG_DIR="native/java/com/gelombang/player"
           mkdir -p "$PKG_DIR"
@@ -95,6 +101,93 @@ jobs:
               }
           }
           EOF
+          fi
+
+          cat << 'EOF' > "$PKG_DIR/MusicScannerPlugin.java"
+          package com.gelombang.player;
+
+          import android.Manifest;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.MediaStore;
+          import com.getcapacitor.JSArray;
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.PermissionState;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+          import com.getcapacitor.annotation.Permission;
+          import com.getcapacitor.annotation.PermissionCallback;
+
+          @CapacitorPlugin(
+              name = "MusicScanner",
+              permissions = {
+                  @Permission(alias = "audio", strings = {Manifest.permission.READ_MEDIA_AUDIO}),
+                  @Permission(alias = "storage", strings = {Manifest.permission.READ_EXTERNAL_STORAGE})
+              }
+          )
+          public class MusicScannerPlugin extends Plugin {
+              private String alias() {
+                  return Build.VERSION.SDK_INT >= 33 ? "audio" : "storage";
+              }
+
+              @PluginMethod
+              public void scan(PluginCall call) {
+                  if (getPermissionState(alias()) != PermissionState.GRANTED) {
+                      requestPermissionForAlias(alias(), call, "afterPerm");
+                      return;
+                  }
+                  doScan(call);
+              }
+
+              @PermissionCallback
+              private void afterPerm(PluginCall call) {
+                  if (getPermissionState(alias()) == PermissionState.GRANTED) {
+                      doScan(call);
+                  } else {
+                      call.reject("denied");
+                  }
+              }
+
+              private void doScan(PluginCall call) {
+                  new Thread(() -> {
+                      try {
+                          JSArray items = new JSArray();
+                          Uri uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+                          String[] proj = new String[]{
+                              MediaStore.Audio.Media.DISPLAY_NAME,
+                              MediaStore.Audio.Media.DATA,
+                              MediaStore.Audio.Media.SIZE,
+                              MediaStore.Audio.Media.DATE_ADDED
+                          };
+                          String sel = MediaStore.Audio.Media.IS_MUSIC + " != 0 AND " + MediaStore.Audio.Media.SIZE + " > 0";
+                          Cursor c = getContext().getContentResolver().query(uri, proj, sel, null, MediaStore.Audio.Media.DATE_ADDED + " ASC");
+                          if (c != null) {
+                              while (c.moveToNext()) {
+                                  JSObject o = new JSObject();
+                                  o.put("name", c.getString(0));
+                                  o.put("path", c.getString(1));
+                                  o.put("size", c.getLong(2));
+                                  o.put("added", c.getLong(3));
+                                  items.put(o);
+                              }
+                              c.close();
+                          }
+                          JSObject res = new JSObject();
+                          res.put("items", items);
+                          call.resolve(res);
+                      } catch (Exception e) {
+                          call.reject(e.getMessage() != null ? e.getMessage() : "scan gagal");
+                      }
+                  }).start();
+              }
+          }
+          EOF
+
+          if ! grep -q "MusicScannerPlugin" "$PKG_DIR/MainActivity.java"; then
+            sed -i 's|registerPlugin(MusicBridgePlugin.class);|registerPlugin(MusicBridgePlugin.class);\n        registerPlugin(MusicScannerPlugin.class);|' "$PKG_DIR/MainActivity.java"
           fi
 
       - name: Pasang Node.js 20
