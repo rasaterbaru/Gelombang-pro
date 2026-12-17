@@ -1,0 +1,9 @@
+{
+  "appId": "com.gelombang.player",
+  "appName": "Gelombang",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true,
+    "allowMixedContent": false
+  }
+}
