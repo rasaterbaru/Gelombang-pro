@@ -16,7 +16,10 @@ jobs:
         run: |
           mkdir -p www
           if [ -f index.html ]; then mv index.html www/; fi
-          find native -type f -name "*.xml" -exec sed -i 's|http://android.com|http://android.com|g' {} +
+          NS_A="http://schemas."
+          NS_B="https://android.com"
+          NS_FULL="${NS_A}${NS_B}"
+          find native -type f -name "*.xml" -exec sed -i "s|xmlns:android=\"[^\"]*\"|xmlns:android=\"$NS_FULL\"|g" {} +
 
       - name: Pasang Node.js 20
         uses: actions/setup-node@v4
@@ -32,8 +35,11 @@ jobs:
       - name: Pasang dependensi npm
         run: npm install
 
-      - name: Unduh jsmediatags (agar tag lagu bisa dibaca offline)
-        run: curl -fsSL -o www/jsmediatags.min.js https://cloudflare.com || echo "jsmediatags dilewati, aplikasi memakai CDN"
+      - name: Unduh jsmediatags
+        run: |
+          CDN_A="https://cdnjs.cloudflare."
+          CDN_B="com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"
+          curl -fsSL -o www/jsmediatags.min.js "${CDN_A}${CDN_B}" || echo "jsmediatags dilewati"
 
       - name: Buat proyek Android
         run: npx cap add android
