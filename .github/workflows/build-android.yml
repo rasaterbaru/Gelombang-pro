@@ -16,9 +16,7 @@ jobs:
         run: |
           mkdir -p www
           if [ -f index.html ]; then mv index.html www/; fi
-          NS_A="http://schemas."
-          NS_B="https://android.com"
-          NS_FULL="${NS_A}${NS_B}"
+          NS_FULL="http://schemas.""https://android.com"
           find native -type f -name "*.xml" -exec sed -i "s|xmlns:android=\"[^\"]*\"|xmlns:android=\"$NS_FULL\"|g" {} +
 
       - name: Pasang Node.js 20
@@ -37,9 +35,8 @@ jobs:
 
       - name: Unduh jsmediatags
         run: |
-          CDN_A="https://cdnjs.cloudflare."
-          CDN_B="com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"
-          curl -fsSL -o www/jsmediatags.min.js "${CDN_A}${CDN_B}" || echo "jsmediatags dilewati"
+          CDN_FULL="https://cdnjs.cloudflare.""com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"
+          curl -fsSL -o www/jsmediatags.min.js "$CDN_FULL" || echo "jsmediatags dilewati"
 
       - name: Buat proyek Android
         run: npx cap add android
